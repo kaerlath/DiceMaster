@@ -66,7 +66,7 @@ public sealed class DiceWindow : Window
                     var a = k*MathF.Tau/24; var b = (k+1)*MathF.Tau/24;
                     draw.AddTriangleFilled(shadow,shadow+new Vector2(MathF.Cos(a)*radius*.8f,MathF.Sin(a)*radius*.28f),shadow+new Vector2(MathF.Cos(b)*radius*.8f,MathF.Sin(b)*radius*.28f),0x66000000);
                 }
-                DrawDie(draw,mesh,q,center,radius,percentile && i%2 == 0,percentile,skin,pips,effect,now-roll.StartsAt-roll.DurationMs,unchecked(roll.AnimationSeed+(uint)i));
+                DrawDie(draw,mesh,q,center,radius,percentile && i%2 == 0,percentile,skin,pips,effect,now-roll.StartsAt-roll.DurationMs,unchecked(roll.AnimationSeed+(uint)i),face==roll.Sides);
             }
         }
         draw.PopClipRect(); ImGui.Dummy(area);
@@ -115,12 +115,14 @@ public sealed class DiceWindow : Window
         float t=animationAt>0?motion.Progress(elapsed):1;
         float radius=Math.Min(72,Math.Min(area.X,area.Y)*.28f);
         DrawDie(draw,mesh,motion.Rotation(t,landing),origin+area/2+motion.Offset(t,area),radius,false,false,DiceSkin.Selected(config),
-            config.DicePipEffect,config.DiceTextureEffect,animationAt>0?elapsed-1450:-1,unchecked((uint)animationAt));
+            config.DicePipEffect,config.DiceTextureEffect,animationAt>0?elapsed-1450:-1,unchecked((uint)animationAt),true);
         draw.PopClipRect();ImGui.Dummy(area);
     }
-    private static void DrawDie(ImDrawListPtr draw,DieMesh mesh,Quaternion rotation,Vector2 center,float radius,bool tens,bool zeroBased,DiceSkin skin,PipEffect pips=PipEffect.Static,TextureEffect effect=TextureEffect.Static,double settledMs=-1,uint seed=0)
+    private static void DrawDie(ImDrawListPtr draw,DieMesh mesh,Quaternion rotation,Vector2 center,float radius,bool tens,bool zeroBased,DiceSkin skin,PipEffect pips=PipEffect.Static,TextureEffect effect=TextureEffect.Static,double settledMs=-1,uint seed=0,bool maximum=false)
     {
+        effect=DiceFaceEffects.Resolve(effect,seed,maximum);
         var texture=skin.Texture == null ? null : Plugin.Textures.GetFromFile(System.IO.Path.Combine(Plugin.Interface.AssemblyLocation.DirectoryName!,"Assets","Skins",skin.Texture+".png")).GetWrapOrDefault();
+        if(effect==TextureEffect.Critical&&maximum)DiceEffectDrawing.Celebration(draw,center,radius,settledMs,seed);
         var points = mesh.Vertices.Select(v => Vector3.Transform(v,rotation)).ToArray();
         foreach (var entry in mesh.Faces.Select((f,i) => (f,i,z:f.Average(j => points[j].Z))).OrderBy(f => f.z))
         {
@@ -147,7 +149,8 @@ public sealed class DiceWindow : Window
                     if (highlight>.005f) draw.AddTriangleFilled(projected[0],projected[i],projected[i+1],DiceSkin.Color(Vector3.One,highlight*.35f));
                 }
             }
-            DrawTextureEffect(draw,projected,effect,Environment.TickCount64/1000d);
+            if(effect==TextureEffect.Elemental)DiceEffectDrawing.Elemental(draw,projected,Environment.TickCount64/1000d,seed);
+            else if(effect!=TextureEffect.Critical)DrawTextureEffect(draw,projected,effect,Environment.TickCount64/1000d);
             var faceCenter=projected.Aggregate(Vector2.Zero,(sum,v)=>sum+v)/projected.Length;
             for (var i=0;i<projected.Length;i++)
             {
@@ -167,14 +170,18 @@ public sealed class DiceWindow : Window
                     float half=radius/MathF.Sqrt(3);
                     right=new Vector2(half,0);down=new Vector2(0,half);
                 }
-                var pointsOnFace=DiceFaceEffects.Positions(value,landed?pips:PipEffect.Static,settledMs,seed);
+                var active=landed?DiceFaceEffects.Resolve(pips,value,seed):PipEffect.Static;
+                var pointsOnFace=DiceFaceEffects.Positions(value,active,settledMs,seed);
                 uint ink=DiceSkin.Color(skin.Ink),rim=DiceSkin.Color(Vector3.Dot(skin.Ink,new(.2126f,.7152f,.0722f))>.5f?Vector3.Zero:Vector3.One);
-                foreach(var pip in pointsOnFace)
+                DiceEffectDrawing.DecoratePips(draw,pointsOnFace,faceCenter,right,down,active,settledMs);
+                for(int i=0;i<pointsOnFace.Length;i++)
                 {
+                    var pip=pointsOnFace[i];
                     var p=faceCenter+right*pip.X+down*pip.Y;
-                    PipDisc(draw,p,right,down,.17f,rim);PipDisc(draw,p,right,down,.135f,ink);
+                    float scale=DiceFaceEffects.PipScale(active,i,settledMs);
+                    PipDisc(draw,p,right,down,.17f*scale,rim);PipDisc(draw,p,right,down,.135f*scale,ink);
                 }
-                if(landed&&(pips!=PipEffect.HappySix||value==6)&&settledMs>=350&&settledMs<DiceFaceEffects.PipDurationMs)
+                if(landed&&(DiceFaceEffects.Resolve(pips,value,seed)!=PipEffect.HappySix||value==6)&&settledMs>=350&&settledMs<DiceFaceEffects.PipDurationMs)
                 {
                     var marker=faceCenter+right*.78f+down*.80f;
                     float font=Math.Clamp(radius*.16f,10,19);var text=value.ToString();var bounds=ImGui.CalcTextSize(text)*(font/ImGui.GetFontSize());
@@ -196,6 +203,7 @@ public sealed class DiceWindow : Window
                 draw.AddText(ImGui.GetFont(),fontSize,p-size/2,DiceSkin.Color(skin.Ink),label);
             }
         }
+
     }
     private static void PipDisc(ImDrawListPtr draw,Vector2 center,Vector2 right,Vector2 down,float radius,uint color)
     {

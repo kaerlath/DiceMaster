@@ -3,8 +3,8 @@ using System.Collections.Concurrent;
 
 namespace SharedDice;
 
-public enum PipEffect { Static, Bounce, Chase, HappySix }
-public enum TextureEffect { Static, Shimmer, Pulse }
+public enum PipEffect { Static, Bounce, Chase, HappySix, Random, Constellation, Magnetic, Fireflies, Domino }
+public enum TextureEffect { Static, Shimmer, Pulse, Random, Elemental, Critical }
 
 public static class DiceFaceEffects
 {
@@ -20,15 +20,49 @@ public static class DiceFaceEffects
     private static readonly Vector2[] Smile=[new(-.36f,-.43f),new(.36f,-.43f),new(-.60f,.08f),new(.60f,.08f),new(-.21f,.49f),new(.21f,.49f)];
     private static readonly ConcurrentDictionary<(int Face,uint Variant),Vector2[][]> BouncePaths=new();
     private const int Steps=100;
-    public static string Name(PipEffect effect)=>effect switch {PipEffect.Bounce=>"Playful Bounce",PipEffect.Chase=>"Chasing Pips",PipEffect.HappySix=>"Happy Six",_=>"Static pips"};
-    public static string Name(TextureEffect effect)=>effect switch {TextureEffect.Shimmer=>"Arcane Shimmer",TextureEffect.Pulse=>"Aether Pulse",_=>"Static finish"};
-    public static string Id(PipEffect effect)=>effect switch {PipEffect.Bounce=>"bounce",PipEffect.Chase=>"chase",PipEffect.HappySix=>"happy-six",_=>"static"};
-    public static string Id(TextureEffect effect)=>effect switch {TextureEffect.Shimmer=>"shimmer",TextureEffect.Pulse=>"pulse",_=>"static"};
-    public static PipEffect PipFromId(string? id)=>id switch {"bounce"=>PipEffect.Bounce,"chase"=>PipEffect.Chase,"happy-six"=>PipEffect.HappySix,_=>PipEffect.Static};
-    public static TextureEffect TextureFromId(string? id)=>id switch {"shimmer"=>TextureEffect.Shimmer,"pulse"=>TextureEffect.Pulse,_=>TextureEffect.Static};
+    public static string Name(PipEffect effect)=>effect switch {PipEffect.Bounce=>"Playful Bounce",PipEffect.Chase=>"Chasing Pips",PipEffect.HappySix=>"Happy Six",PipEffect.Random=>"Random per die",PipEffect.Constellation=>"Constellation",PipEffect.Magnetic=>"Magnetic Pips",PipEffect.Fireflies=>"Fireflies",PipEffect.Domino=>"Domino Wave",_=>"Static pips"};
+    public static string Name(TextureEffect effect)=>effect switch {TextureEffect.Shimmer=>"Arcane Shimmer",TextureEffect.Pulse=>"Aether Pulse",TextureEffect.Random=>"Random per die",TextureEffect.Elemental=>"Elemental Magic",TextureEffect.Critical=>"Critical Celebration",_=>"Static finish"};
+    public static string Id(PipEffect effect)=>effect switch {PipEffect.Bounce=>"bounce",PipEffect.Chase=>"chase",PipEffect.HappySix=>"happy-six",PipEffect.Random=>"random",PipEffect.Constellation=>"constellation",PipEffect.Magnetic=>"magnetic",PipEffect.Fireflies=>"fireflies",PipEffect.Domino=>"domino",_=>"static"};
+    public static string Id(TextureEffect effect)=>effect switch {TextureEffect.Shimmer=>"shimmer",TextureEffect.Pulse=>"pulse",TextureEffect.Random=>"random",TextureEffect.Elemental=>"elemental",TextureEffect.Critical=>"critical",_=>"static"};
+    public static PipEffect PipFromId(string? id)=>id switch {"bounce"=>PipEffect.Bounce,"chase"=>PipEffect.Chase,"happy-six"=>PipEffect.HappySix,"random"=>PipEffect.Random,"constellation"=>PipEffect.Constellation,"magnetic"=>PipEffect.Magnetic,"fireflies"=>PipEffect.Fireflies,"domino"=>PipEffect.Domino,_=>PipEffect.Static};
+    public static TextureEffect TextureFromId(string? id)=>id switch {"shimmer"=>TextureEffect.Shimmer,"pulse"=>TextureEffect.Pulse,"random"=>TextureEffect.Random,"elemental"=>TextureEffect.Elemental,"critical"=>TextureEffect.Critical,_=>TextureEffect.Static};
 
+
+    public static PipEffect Resolve(PipEffect effect,int face,uint seed)
+    {
+        if(effect!=PipEffect.Random)return effect;
+        return (Mix(seed ^ 0x85ebca6bu) % (face==6?7u:6u)) switch
+        {
+            0=>PipEffect.Bounce,
+            1=>PipEffect.Chase,
+            2=>PipEffect.Constellation,
+            3=>PipEffect.Magnetic,
+            4=>PipEffect.Fireflies,
+            5=>PipEffect.Domino,
+            _=>PipEffect.HappySix
+        };
+    }
+
+    public static TextureEffect Resolve(TextureEffect effect,uint seed,bool maximum=true)
+    {
+        if(effect!=TextureEffect.Random)return effect;
+        return (Mix(seed ^ 0xc2b2ae35u) % (maximum?4u:3u)) switch {0=>TextureEffect.Shimmer,1=>TextureEffect.Pulse,2=>TextureEffect.Elemental,_=>TextureEffect.Critical};
+    }
+
+    private static uint Mix(uint value)
+    {
+        unchecked
+        {
+            value ^= value >> 16;
+            value *= 0x7feb352du;
+            value ^= value >> 15;
+            value *= 0x846ca68bu;
+            return value ^ (value >> 16);
+        }
+    }
     public static ReadOnlySpan<Vector2> Positions(int face,PipEffect effect,double settledMs,uint seed=0)
     {
+        effect=Resolve(effect,face,seed);
         var home=Standard[Math.Clamp(face,0,6)];
         if(face<1||face>6||effect==PipEffect.Static||settledMs<350||settledMs>=PipDurationMs||!double.IsFinite(settledMs)||effect==PipEffect.HappySix&&face!=6)
             return home;
@@ -49,11 +83,35 @@ public static class DiceFaceEffects
             for(int i=0;i<positions.Length;i++)
             {
                 float angle=(i/(float)positions.Length+time*1.6f)*MathF.Tau;
-                var target=effect==PipEffect.HappySix?Smile[i]:new Vector2(MathF.Cos(angle),MathF.Sin(angle))*.60f;
+                var orbit=new Vector2(MathF.Cos(angle),MathF.Sin(angle));
+                float starAngle=i*MathF.Tau/home.Length-MathF.PI/2;
+                var target=effect switch
+                {
+                    PipEffect.HappySix=>Smile[i],
+                    PipEffect.Constellation=>new Vector2(MathF.Cos(starAngle),MathF.Sin(starAngle))*(i%2==0?.60f:.38f),
+                    PipEffect.Magnetic=>home[i]*(.89f+.25f*MathF.Sin(time*8)),
+                    PipEffect.Fireflies=>home[i]*.78f+orbit*.20f,
+                    PipEffect.Domino=>home[i],
+                    _=>orbit*.60f
+                };
                 positions[i]=Vector2.Lerp(home[i],target,weight);
             }
         }
         return positions;
+    }
+
+    public static float Envelope(double settledMs)
+    {
+        if(!double.IsFinite(settledMs)||settledMs<350||settledMs>=PipDurationMs)return 0;
+        float time=(float)((settledMs-350)/1000);
+        return Math.Min(Smooth(time/.35f),1-Smooth((time-1.7f)/.6f));
+    }
+
+    public static float PipScale(PipEffect effect,int index,double settledMs)
+    {
+        if(effect!=PipEffect.Domino)return 1;
+        float phase=(float)((settledMs-350)/1000)*2.6f-index*.32f;
+        return 1+.38f*MathF.Pow(Math.Max(0,MathF.Sin(phase*MathF.Tau)),4)*Envelope(settledMs);
     }
     private static float Smooth(float t){t=Math.Clamp(t,0,1);return t*t*(3-2*t);}
     private static Vector2[][] MakeBouncePath(int face,uint variant)

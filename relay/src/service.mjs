@@ -172,8 +172,8 @@ export class Service {
         need(SKINS.includes(skin));
         const pipEffect = body.pipEffect === undefined ? 'static' : body.pipEffect;
         const textureEffect = body.textureEffect === undefined ? 'static' : body.textureEffect;
-        need(['static','bounce','chase','happy-six'].includes(pipEffect));
-        need(['static','shimmer','pulse'].includes(textureEffect));
+        need(['static','bounce','chase','happy-six','random','constellation','magnetic','fireflies','domino'].includes(pipEffect));
+        need(['static','shimmer','pulse','random','elemental','critical'].includes(textureEffect));
         need(Number.isInteger(body.count) && body.count >= 1 && body.count <= 20 && SIDES.includes(body.sides));
         need(typeof body.requestId === 'string' && /^[a-zA-Z0-9-]{16,64}$/.test(body.requestId));
         if (Object.hasOwn(person.requests, body.requestId)) {
@@ -187,7 +187,7 @@ export class Service {
         const event = {id:crypto.randomUUID(), sequence:++room.seq, participant:person.id, name:person.name, skin, count:body.count, sides:body.sides, faces:result.faces, total:result.total, animationSeed:randomInt(0x100000000), startsAt, durationMs:2400+randomInt(2601)};
         if(pipEffect !== 'static') event.pipEffect = pipEffect;
         if(textureEffect !== 'static') event.textureEffect = textureEffect;
-        room.next = startsAt + event.durationMs + (body.sides === 6 && pipEffect !== 'static' ? 2650 : 500);
+        room.next = startsAt + event.durationMs + ((body.sides === 6 && pipEffect !== 'static') || (['random','critical'].includes(textureEffect) && event.faces.includes(body.sides)) ? 2650 : 500);
         room.rolls.push(event); room.rolls = room.rolls.slice(-100);
         person.requests[body.requestId] = event;
         const keys = Object.keys(person.requests); if (keys.length > 64) delete person.requests[keys[0]];

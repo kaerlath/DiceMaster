@@ -1,6 +1,6 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.6.0</Version>
+    <Version>0.6.2</Version>
     <AssemblyName>DiceMaster</AssemblyName>
     <RootNamespace>DiceMaster</RootNamespace>
     <Nullable>enable</Nullable>

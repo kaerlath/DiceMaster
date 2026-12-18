@@ -309,3 +309,31 @@ test('animated finish choices are immutable, validated and broadcast to everyone
   assert.equal(next.status,200);assert.ok(next.body.startsAt>=result.body.startsAt+result.body.durationMs+2650);
   assert.equal(next.body.pipEffect,undefined);assert.equal(next.body.textureEffect,undefined);
 });
+
+test('random per-die animations are preserved for every viewer and retry', async () => {
+  const h=harness(),a=await h.create(),b=await h.join(a.room,'Second');
+  const request={room:a.room,count:5,sides:6,pipEffect:'random',textureEffect:'random',requestId:crypto.randomUUID()};
+  const result=await h.call('roll',request,a);
+  assert.equal(result.status,200);
+  assert.equal(result.body.pipEffect,'random');
+  assert.equal(result.body.textureEffect,'random');
+  const poll=await h.call('poll',{room:a.room,after:0},b);
+  assert.deepEqual(poll.body.rolls[0],result.body);
+  assert.deepEqual((await h.call('roll',request,a)).body,result.body);
+  assert.equal((await h.call('roll',{...request,pipEffect:'bounce'},a)).status,409);
+});
+
+test('new animation choices are validated and shared with spectators', async () => {
+  for(const pipEffect of ['constellation','magnetic','fireflies','domino']){
+    for(const textureEffect of ['elemental','critical']){
+      const h=harness(),a=await h.create(),b=await h.join(a.room,'Second');
+      const request={room:a.room,count:2,sides:6,pipEffect,textureEffect,requestId:crypto.randomUUID()};
+      const result=await h.call('roll',request,a);
+      assert.equal(result.status,200);
+      assert.equal(result.body.pipEffect,pipEffect);
+      assert.equal(result.body.textureEffect,textureEffect);
+      assert.deepEqual((await h.call('poll',{room:a.room,after:0},b)).body.rolls[0],result.body);
+      assert.deepEqual((await h.call('roll',request,a)).body,result.body);
+    }
+  }
+});

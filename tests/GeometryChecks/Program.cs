@@ -55,3 +55,21 @@ foreach(uint seed in Enumerable.Range(0,8).Select(i=>(uint)i))
 var smile=SharedDice.DiceFaceEffects.Positions(6,SharedDice.PipEffect.HappySix,1200).ToArray();
 if(smile.Count(p=>p.Y<0)!=2||smile.Count(p=>p.Y>0)!=4)throw new Exception("Happy Six must keep two eyes and four smile pips.");
 Console.WriteLine("Living dice: every face retains its pip count, stays in bounds, returns home, and repeats deterministically.");
+
+var seeds=Enumerable.Range(0,100).Select(i=>(uint)i).ToArray();
+foreach(var face in Enumerable.Range(1,6))
+{
+    var choices=seeds.Select(seed=>SharedDice.DiceFaceEffects.Resolve(SharedDice.PipEffect.Random,face,seed)).Distinct().ToArray();
+    if(choices.Length!=(face==6?7:6)||choices.Contains(SharedDice.PipEffect.Static)||choices.Contains(SharedDice.PipEffect.Random)||face!=6&&choices.Contains(SharedDice.PipEffect.HappySix))throw new Exception("Random pip effect eligibility or diversity failed.");
+}
+if(seeds.Select(seed=>SharedDice.DiceFaceEffects.Resolve(SharedDice.TextureEffect.Random,seed)).Distinct().Count()!=4)throw new Exception("Random texture diversity failed.");
+Console.WriteLine("Random effects: eligible choices and per-die diversity passed.");
+
+if(seeds.Any(seed=>SharedDice.DiceFaceEffects.Resolve(SharedDice.TextureEffect.Random,seed,false)==SharedDice.TextureEffect.Critical))
+    throw new Exception("Random celebration selected for a non-maximum roll.");
+foreach(var effect in Enum.GetValues<SharedDice.PipEffect>())
+    if(SharedDice.DiceFaceEffects.PipFromId(SharedDice.DiceFaceEffects.Id(effect))!=effect)
+        throw new Exception("Pip option failed protocol round-trip.");
+foreach(var effect in Enum.GetValues<SharedDice.TextureEffect>())
+    if(SharedDice.DiceFaceEffects.TextureFromId(SharedDice.DiceFaceEffects.Id(effect))!=effect)
+        throw new Exception("Texture option failed protocol round-trip.");
