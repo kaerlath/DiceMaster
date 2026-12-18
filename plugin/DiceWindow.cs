@@ -1,6 +1,7 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Windowing;
+using SharedDice;
 
 namespace DiceMaster;
 
@@ -19,6 +20,8 @@ public sealed class DiceWindow : Window
         var now = relay.ServerNow;
         var roll = relay.Rolls.LastOrDefault(r => r.StartsAt <= now);
         var skin = roll == null ? DiceSkin.Selected(config) : DiceSkin.FromId(roll.Skin);
+        var pips=roll is null?config.DicePipEffect:DiceFaceEffects.PipFromId(roll.PipEffect);
+        var effect=roll is null?config.DiceTextureEffect:DiceFaceEffects.TextureFromId(roll.TextureEffect);
         if (embedded) ImGui.TextColored(Appearance.Muted,skin.Name);
         else Appearance.Heading("T H E   D I C E   T A B L E",skin.Name + (relay.Joined ? $"  /  {relay.Room}" : "  /  Collection preview"));
         ImGui.TextUnformatted(roll == null ? "The table is ready." : $"{roll.Name}  ·  {roll.Count}d{roll.Sides}");
@@ -30,9 +33,10 @@ public sealed class DiceWindow : Window
         draw.PushClipRect(origin,origin+area,true);
         if (roll == null)
         {
-            var mesh=DieMesh.For(20);
-            DrawDie(draw,mesh,mesh.Landing(19),origin+area/2,Math.Min(area.X,area.Y)*.28f,false,false,skin);
-            var note="d20 / skin preview";
+            int previewSides=pips==PipEffect.Static?20:6;
+            var mesh=DieMesh.For(previewSides);
+            DrawDie(draw,mesh,mesh.Landing(previewSides-1),origin+area/2,Math.Min(area.X,area.Y)*.28f,false,false,skin,pips,effect);
+            var note=$"d{previewSides} / skin preview";
             draw.AddText(origin+new Vector2(area.X/2,area.Y-34)-new Vector2(ImGui.CalcTextSize(note).X/2,0),DiceSkin.Color(finish.Text),note);
         }
         if (roll != null)
@@ -62,7 +66,7 @@ public sealed class DiceWindow : Window
                     var a = k*MathF.Tau/24; var b = (k+1)*MathF.Tau/24;
                     draw.AddTriangleFilled(shadow,shadow+new Vector2(MathF.Cos(a)*radius*.8f,MathF.Sin(a)*radius*.28f),shadow+new Vector2(MathF.Cos(b)*radius*.8f,MathF.Sin(b)*radius*.28f),0x66000000);
                 }
-                DrawDie(draw,mesh,q,center,radius,percentile && i%2 == 0,percentile,skin);
+                DrawDie(draw,mesh,q,center,radius,percentile && i%2 == 0,percentile,skin,pips,effect,now-roll.StartsAt-roll.DurationMs,unchecked(roll.AnimationSeed+(uint)i));
             }
         }
         draw.PopClipRect(); ImGui.Dummy(area);
@@ -96,7 +100,7 @@ public sealed class DiceWindow : Window
             ImGui.EndTable();
         }
     }
-    internal static void Preview(Configuration config)
+    internal static void Preview(Configuration config,long animationAt=0)
     {
         var area=new Vector2(Math.Max(280,ImGui.GetContentRegionAvail().X),220);
         var origin=ImGui.GetCursorScreenPos();
@@ -104,11 +108,17 @@ public sealed class DiceWindow : Window
         var finish=TableFinish.Selected(config);
         TableFinish.Draw(draw,origin,area,finish,config.TrayDecoration);
         draw.PushClipRect(origin,origin+area,true);
-        var mesh=DieMesh.For(20);
-        DrawDie(draw,mesh,mesh.Landing(19),origin+area/2,72,false,false,DiceSkin.Selected(config));
+        int sides=animationAt>0||config.DicePipEffect!=PipEffect.Static?6:20;
+        var mesh=DieMesh.For(sides);var landing=mesh.Landing(sides-1);
+        long elapsed=animationAt>0?Environment.TickCount64-animationAt:-1;
+        var motion=DiceMotion.For(unchecked((uint)animationAt),0,1,1450);
+        float t=animationAt>0?motion.Progress(elapsed):1;
+        float radius=Math.Min(72,Math.Min(area.X,area.Y)*.28f);
+        DrawDie(draw,mesh,motion.Rotation(t,landing),origin+area/2+motion.Offset(t,area),radius,false,false,DiceSkin.Selected(config),
+            config.DicePipEffect,config.DiceTextureEffect,animationAt>0?elapsed-1450:-1,unchecked((uint)animationAt));
         draw.PopClipRect();ImGui.Dummy(area);
     }
-    private static void DrawDie(ImDrawListPtr draw,DieMesh mesh,Quaternion rotation,Vector2 center,float radius,bool tens,bool zeroBased,DiceSkin skin)
+    private static void DrawDie(ImDrawListPtr draw,DieMesh mesh,Quaternion rotation,Vector2 center,float radius,bool tens,bool zeroBased,DiceSkin skin,PipEffect pips=PipEffect.Static,TextureEffect effect=TextureEffect.Static,double settledMs=-1,uint seed=0)
     {
         var texture=skin.Texture == null ? null : Plugin.Textures.GetFromFile(System.IO.Path.Combine(Plugin.Interface.AssemblyLocation.DirectoryName!,"Assets","Skins",skin.Texture+".png")).GetWrapOrDefault();
         var points = mesh.Vertices.Select(v => Vector3.Transform(v,rotation)).ToArray();
@@ -137,12 +147,41 @@ public sealed class DiceWindow : Window
                     if (highlight>.005f) draw.AddTriangleFilled(projected[0],projected[i],projected[i+1],DiceSkin.Color(Vector3.One,highlight*.35f));
                 }
             }
+            DrawTextureEffect(draw,projected,effect,Environment.TickCount64/1000d);
             var faceCenter=projected.Aggregate(Vector2.Zero,(sum,v)=>sum+v)/projected.Length;
             for (var i=0;i<projected.Length;i++)
             {
                 draw.AddLine(projected[i],projected[(i+1)%projected.Length],DiceSkin.Color(new Vector3(.015f),.85f),3.4f);
                 draw.AddLine(projected[i],projected[(i+1)%projected.Length],DiceSkin.Color(skin.Edge),1.4f);
                 draw.AddLine(Vector2.Lerp(projected[i],faceCenter,.06f),Vector2.Lerp(projected[(i+1)%projected.Length],faceCenter,.06f),DiceSkin.Color(skin.Edge,.22f),1);
+            }
+            if(mesh.Faces.Length==6&&!zeroBased&&pips!=PipEffect.Static)
+            {
+                int value=entry.i+1;
+                var right=(projected[1]-projected[0])*.5f;
+                var down=(projected[3]-projected[0])*.5f;
+                // A settled cube's face is upright in screen coordinates.
+                bool landed=normal.Z>.98f&&settledMs>=0;
+                if(landed)
+                {
+                    float half=radius/MathF.Sqrt(3);
+                    right=new Vector2(half,0);down=new Vector2(0,half);
+                }
+                var pointsOnFace=DiceFaceEffects.Positions(value,landed?pips:PipEffect.Static,settledMs,seed);
+                uint ink=DiceSkin.Color(skin.Ink),rim=DiceSkin.Color(Vector3.Dot(skin.Ink,new(.2126f,.7152f,.0722f))>.5f?Vector3.Zero:Vector3.One);
+                foreach(var pip in pointsOnFace)
+                {
+                    var p=faceCenter+right*pip.X+down*pip.Y;
+                    PipDisc(draw,p,right,down,.17f,rim);PipDisc(draw,p,right,down,.135f,ink);
+                }
+                if(landed&&(pips!=PipEffect.HappySix||value==6)&&settledMs>=350&&settledMs<DiceFaceEffects.PipDurationMs)
+                {
+                    var marker=faceCenter+right*.78f+down*.80f;
+                    float font=Math.Clamp(radius*.16f,10,19);var text=value.ToString();var bounds=ImGui.CalcTextSize(text)*(font/ImGui.GetFontSize());
+                    draw.AddRectFilled(marker-bounds*.5f-new Vector2(3),marker+bounds*.5f+new Vector2(3),0xe0192029,3);
+                    draw.AddText(ImGui.GetFont(),font,marker-bounds*.5f,0xffffffff,text);
+                }
+                continue;
             }
             if (normal.Z > .38f)
             {
@@ -158,5 +197,49 @@ public sealed class DiceWindow : Window
             }
         }
     }
+    private static void PipDisc(ImDrawListPtr draw,Vector2 center,Vector2 right,Vector2 down,float radius,uint color)
+    {
+        var previous=center+right*radius;
+        for(int i=1;i<=16;i++)
+        {
+            float angle=i*MathF.Tau/16;
+            var next=center+(right*MathF.Cos(angle)+down*MathF.Sin(angle))*radius;
+            draw.AddTriangleFilled(center,previous,next,color);previous=next;
+        }
+    }
+    private static void DrawTextureEffect(ImDrawListPtr draw,Vector2[] polygon,TextureEffect effect,double seconds)
+    {
+        if(effect==TextureEffect.Static)return;
+        if(effect==TextureEffect.Pulse)
+        {
+            uint tint=DiceSkin.Color(new(.58f,.88f,1),DiceFaceEffects.Pulse(seconds));
+            for(int i=1;i<polygon.Length-1;i++)draw.AddTriangleFilled(polygon[0],polygon[i],polygon[i+1],tint);
+            return;
+        }
+        float min=polygon.Min(p=>p.X),width=polygon.Max(p=>p.X)-min;
+        float center=min+width*DiceFaceEffects.ShimmerPosition(seconds);
+        Span<Vector2> first=stackalloc Vector2[12],band=stackalloc Vector2[12];
+        for(int strip=0;strip<5;strip++)
+        {
+            float left=center-width*.20f+strip*width*.08f,right=left+width*.08f;
+            int firstCount=ClipX(polygon,first,left,true);
+            int count=ClipX(first[..firstCount],band,right,false);
+            uint tint=DiceSkin.Color(Vector3.One,.20f*(1-Math.Abs(strip-2)/3f));
+            for(int i=1;i<count-1;i++)draw.AddTriangleFilled(band[0],band[i],band[i+1],tint);
+        }
+    }
+    private static int ClipX(ReadOnlySpan<Vector2> polygon,Span<Vector2> output,float x,bool keepRight)
+    {
+        if(polygon.Length==0)return 0;
+        int count=0;var previous=polygon[^1];
+        bool Inside(Vector2 p)=>keepRight?p.X>=x:p.X<=x;
+        foreach(var current in polygon)
+        {
+            if(Inside(previous)!=Inside(current))
+                output[count++]=Vector2.Lerp(previous,current,(x-previous.X)/(current.X-previous.X));
+            if(Inside(current))output[count++]=current;
+            previous=current;
+        }
+        return count;
+    }
 }
-

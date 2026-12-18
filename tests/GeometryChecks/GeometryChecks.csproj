@@ -3,4 +3,6 @@
   <ItemGroup><Compile Include="../../plugin/DiceGeometry.cs" Link="DiceGeometry.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../plugin/DiceMotion.cs" Link="DiceMotion.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../plugin/FaceTextureCoordinates.cs" Link="FaceTextureCoordinates.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../plugin/DiceFaceEffects.cs" Link="DiceFaceEffects.cs" /></ItemGroup>
 </Project>
+

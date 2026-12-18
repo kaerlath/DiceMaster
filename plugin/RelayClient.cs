@@ -179,10 +179,13 @@ public sealed class RelayClient : IDisposable
         updates.Enqueue(()=>AuthenticationStatus=CanManage ? "Authenticated; saved code removed." : "Saved code removed.");
         return Task.CompletedTask;
     }
-    public async Task RollDice(int count, int sides, string skin)
+    public async Task RollDice(int count, int sides, string skin, SharedDice.PipEffect pips=SharedDice.PipEffect.Static, SharedDice.TextureEffect effect=SharedDice.TextureEffect.Static)
     {
         // If delivery is uncertain, the stream or reconnect snapshot recovers the accepted event. Never auto-submit a new request ID.
-        await PostAt<Roll>("v1/roll", new {room = Room, count, sides, skin, requestId = Guid.NewGuid().ToString()});
+        var body=new Dictionary<string,object?> {["room"]=Room,["count"]=count,["sides"]=sides,["skin"]=skin,["requestId"]=Guid.NewGuid().ToString()};
+        if(pips!=SharedDice.PipEffect.Static)body["pipEffect"]=SharedDice.DiceFaceEffects.Id(pips);
+        if(effect!=SharedDice.TextureEffect.Static)body["textureEffect"]=SharedDice.DiceFaceEffects.Id(effect);
+        await PostAt<Roll>("v1/roll",body);
     }
     public async Task SetModifier(string id, int value)
     {
@@ -295,6 +298,7 @@ public sealed class RelayClient : IDisposable
         _ = pollTask.ContinueWith(_ => stop.Dispose(), TaskScheduler.Default);
     }
 }
+
 
 
 

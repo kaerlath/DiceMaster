@@ -290,3 +290,22 @@ test('persisted socket presence survives loss of all sockets and still expires a
   assert.equal(restarted.state.rooms[p.room],undefined);
   assert.equal(restarted.state.audit.at(-2).action,'memberships-expired');
 });
+
+test('animated finish choices are immutable, validated and broadcast to everyone', async () => {
+  const h=harness(),a=await h.create(),b=await h.join(a.room,'Second');
+  const request={room:a.room,count:2,sides:6,skin:'prismatic-night',pipEffect:'happy-six',textureEffect:'shimmer',requestId:crypto.randomUUID()};
+  const result=await h.call('roll',request,a);
+  assert.equal(result.status,200);assert.equal(result.body.pipEffect,'happy-six');assert.equal(result.body.textureEffect,'shimmer');
+  assert.equal(result.body.faces.length,2);
+  assert.equal(result.body.total,result.body.faces.reduce((x,y)=>x+y,0));
+  const poll=await h.call('poll',{room:a.room,after:0},b);
+  assert.equal(poll.body.rolls[0].pipEffect,'happy-six');assert.equal(poll.body.rolls[0].textureEffect,'shimmer');
+  assert.equal((await h.call('roll',{...request,pipEffect:'bounce'},a)).status,409);
+  assert.equal((await h.call('roll',{...request,textureEffect:'pulse'},a)).status,409);
+  const retry=await h.call('roll',request,a);assert.deepEqual(retry.body,result.body);
+  for(const prop of ['pipEffect','textureEffect'])for(const bad of [null,{},'unknown',4])
+    assert.equal((await h.call('roll',{...request,[prop]:bad,requestId:crypto.randomUUID()},a)).status,400);
+  const next=await h.call('roll',{room:a.room,count:1,sides:20,requestId:crypto.randomUUID()},b);
+  assert.equal(next.status,200);assert.ok(next.body.startsAt>=result.body.startsAt+result.body.durationMs+2650);
+  assert.equal(next.body.pipEffect,undefined);assert.equal(next.body.textureEffect,undefined);
+});

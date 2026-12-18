@@ -1,4 +1,5 @@
 using System.Numerics;
+using SharedDice;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Windowing;
 
@@ -110,7 +111,7 @@ public sealed class MainWindow : Window
             }
             ImGui.SetNextItemWidth(130); ImGui.InputInt("Quantity",ref count); count=Math.Clamp(count,1,20);
             if (ImGui.Button($"ROLL {count}d{sides[selected]}",new Vector2(-1,50)))
-            { var n=count; var s=sides[selected]; var skin=DiceSkin.Selected(config).Id; showDice(); relay.Run(()=>relay.RollDice(n,s,skin)); }
+            { var n=count; var s=sides[selected]; var skin=DiceSkin.Selected(config).Id; var pips=config.DicePipEffect; var effect=config.DiceTextureEffect; showDice(); relay.Run(()=>relay.RollDice(n,s,skin,pips,effect)); }
             if (config.SingleWindow)
             {
                 // Keep animation/history fully visible while a roll request is in flight.
@@ -148,10 +149,28 @@ public sealed class MainWindow : Window
         ImGui.TextWrapped("Preview with your selected dice. Textures stay subtle and decorations stay at the edges.");
         if (ImGui.Button(config.SingleWindow ? "Return to table" : "Open Dice Window",new Vector2(-1,38))) showDice();
     }
+    private long animationPreviewAt;
     private void DrawAppearance()
     {
         ImGui.Spacing(); Appearance.Heading("Your dice collection","Everyone sees your selected finish when you roll.");
-        ImGui.BeginChild("skin-list",new Vector2(0,Math.Max(180,ImGui.GetContentRegionAvail().Y-135)),true);
+        ImGui.SetNextItemWidth(185);
+        if(ImGui.BeginCombo("Pip animation",config.DicePipEffect==PipEffect.Static?"Classic numbers":DiceFaceEffects.Name(config.DicePipEffect)))
+        {
+            foreach(var mode in Enum.GetValues<PipEffect>())
+                if(ImGui.Selectable(mode==PipEffect.Static?"Classic numbers":DiceFaceEffects.Name(mode),config.DicePipEffect==mode)){config.DicePipEffect=mode;save();}
+            ImGui.EndCombo();
+        }
+        ImGui.SetNextItemWidth(185);
+        if(ImGui.BeginCombo("Texture animation",DiceFaceEffects.Name(config.DiceTextureEffect)))
+        {
+            foreach(var mode in Enum.GetValues<TextureEffect>())
+                if(ImGui.Selectable(DiceFaceEffects.Name(mode),config.DiceTextureEffect==mode)){config.DiceTextureEffect=mode;save();}
+            ImGui.EndCombo();
+        }
+        ImGui.TextWrapped("Animated pips appear on d6 rolls. Texture effects work with all dice.");
+        if(ImGui.Button("Test animated six",new Vector2(-1,32))){animationPreviewAt=Environment.TickCount64;previewInAppearance=true;}
+        if(previewInAppearance)DiceWindow.Preview(config,animationPreviewAt);
+        ImGui.BeginChild("skin-list",new Vector2(0,Math.Max(150,ImGui.GetContentRegionAvail().Y-135)),true);
         for (var i=0;i<DiceSkin.All.Length;i++)
         {
             var skin=DiceSkin.All[i]; ImGui.PushID(i);
@@ -166,7 +185,7 @@ public sealed class MainWindow : Window
         bool decoration=config.TrayDecoration;
         if (ImGui.Checkbox("Decorative tray inlay",ref decoration)) { config.TrayDecoration=decoration; save(); }
         if (ImGui.Button(config.SingleWindow ? "View table preview" : "Preview in Dice Window",new Vector2(-1,38))) { if (config.SingleWindow) previewInAppearance=true; else showDice(); }
-        if (previewInAppearance && config.SingleWindow) DiceWindow.Preview(config);
+
         ImGui.TextWrapped("Your selection is saved for future rolls. Each player's dice keep their own finish.");
     }
     private void DrawConnection()
@@ -229,4 +248,6 @@ public sealed class MainWindow : Window
         relay.Run(()=>relay.Join(url,display,code,create,listed,title)); showDice();
     }
 }
+
+
 

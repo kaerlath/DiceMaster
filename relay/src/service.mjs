@@ -166,13 +166,18 @@ export class Service {
         throw new Fault(404);
       }
       if (path === '/v1/roll') {
-        exact(body, Object.hasOwn(body,'skin') ? ['room','count','sides','requestId','skin'] : ['room','count','sides','requestId']);
+        const optional = ['skin','pipEffect','textureEffect'].filter(key=>Object.hasOwn(body,key));
+        exact(body,['room','count','sides','requestId',...optional]);
         const skin = body.skin === undefined ? 'aether-teal' : body.skin;
         need(SKINS.includes(skin));
+        const pipEffect = body.pipEffect === undefined ? 'static' : body.pipEffect;
+        const textureEffect = body.textureEffect === undefined ? 'static' : body.textureEffect;
+        need(['static','bounce','chase','happy-six'].includes(pipEffect));
+        need(['static','shimmer','pulse'].includes(textureEffect));
         need(Number.isInteger(body.count) && body.count >= 1 && body.count <= 20 && SIDES.includes(body.sides));
         need(typeof body.requestId === 'string' && /^[a-zA-Z0-9-]{16,64}$/.test(body.requestId));
         if (Object.hasOwn(person.requests, body.requestId)) {
-          const old = person.requests[body.requestId]; need(old.count === body.count && old.sides === body.sides && (old.skin ?? 'aether-teal') === skin, 409); return reply(200, old);
+          const old = person.requests[body.requestId]; need(old.count === body.count && old.sides === body.sides && (old.skin ?? 'aether-teal') === skin && (old.pipEffect ?? 'static') === pipEffect && (old.textureEffect ?? 'static') === textureEffect, 409); return reply(200, old);
         }
         this.rate(`roll:${person.id}`, 20, 60000);
         need(room.next < this.now() + 15000, 429);
@@ -180,7 +185,9 @@ export class Service {
         const startsAt = Math.max(this.now() + 1800, room.next);
         // Explicit public DTO: never spread server state or natural rolls here.
         const event = {id:crypto.randomUUID(), sequence:++room.seq, participant:person.id, name:person.name, skin, count:body.count, sides:body.sides, faces:result.faces, total:result.total, animationSeed:randomInt(0x100000000), startsAt, durationMs:2400+randomInt(2601)};
-        room.next = startsAt + event.durationMs + 500;
+        if(pipEffect !== 'static') event.pipEffect = pipEffect;
+        if(textureEffect !== 'static') event.textureEffect = textureEffect;
+        room.next = startsAt + event.durationMs + (body.sides === 6 && pipEffect !== 'static' ? 2650 : 500);
         room.rolls.push(event); room.rolls = room.rolls.slice(-100);
         person.requests[body.requestId] = event;
         const keys = Object.keys(person.requests); if (keys.length > 64) delete person.requests[keys[0]];
@@ -195,4 +202,5 @@ export class Service {
   }
 }
 function exactRoom(body) { need(body && typeof body === 'object' && typeof body.room === 'string' && /^[A-Z2-9]{10}$/.test(body.room)); }
+
 

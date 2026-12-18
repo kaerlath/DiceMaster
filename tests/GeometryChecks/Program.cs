@@ -35,3 +35,23 @@ for (uint seed=0;seed<100;seed++) foreach (var visible in new[]{1,2,3,20,40}) fo
 }
 if (DiceMotion.For(1,0,2,3000)==DiceMotion.For(1,1,2,3000)) throw new Exception("Identical per-die motion");
 Console.WriteLine("Motion: deterministic profiles, varied per-die timing, bounded duration and correct final orientation passed.");
+
+foreach(int face in Enumerable.Range(1,6))
+foreach(var effect in Enum.GetValues<SharedDice.PipEffect>())
+foreach(uint seed in Enumerable.Range(0,8).Select(i=>(uint)i))
+{
+    var home=SharedDice.DiceFaceEffects.Positions(face,SharedDice.PipEffect.Static,0).ToArray();
+    for(int time=-100;time<=SharedDice.DiceFaceEffects.PipDurationMs+100;time+=35)
+    {
+        var p=SharedDice.DiceFaceEffects.Positions(face,effect,time,seed).ToArray();
+        if(p.Length!=face||p.Any(q=>!float.IsFinite(q.X)||!float.IsFinite(q.Y)||Math.Abs(q.X)>.75f||Math.Abs(q.Y)>.75f))
+            throw new Exception("Effect changed the pip count or left the face.");
+        if(!p.SequenceEqual(SharedDice.DiceFaceEffects.Positions(face,effect,time,seed).ToArray()))
+            throw new Exception("Effect was not deterministic.");
+    }
+    if(!home.SequenceEqual(SharedDice.DiceFaceEffects.Positions(face,effect,SharedDice.DiceFaceEffects.PipDurationMs,seed).ToArray()))
+        throw new Exception("Effect did not return to the original die face.");
+}
+var smile=SharedDice.DiceFaceEffects.Positions(6,SharedDice.PipEffect.HappySix,1200).ToArray();
+if(smile.Count(p=>p.Y<0)!=2||smile.Count(p=>p.Y>0)!=4)throw new Exception("Happy Six must keep two eyes and four smile pips.");
+Console.WriteLine("Living dice: every face retains its pip count, stays in bounds, returns home, and repeats deterministically.");
